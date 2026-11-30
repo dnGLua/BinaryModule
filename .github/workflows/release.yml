@@ -17,8 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         # macos-13 is the Intel (x64) image: Garry's Mod on macOS is x64-only,
-        # and the csproj only defines the osx64 arch suffix
-        os: [windows-latest, ubuntu-latest, macos-13]
+        # and the csproj only defines the osx64 arch suffix.
+        # Disabled: macOS legs hang the workflow for too long.
+        # os: [windows-latest, ubuntu-latest, macos-13]
+        os: [windows-latest, ubuntu-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
