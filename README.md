@@ -1,8 +1,10 @@
 # .NET Garry's Mod Lua Binary Module
 
-A god-tier project template for developing cross-platform C# Garry's Mod (Lua) binary modules, built with .NET 10 and
+A god-tier project template for developing cross-platform C# Garry's Mod (Lua) binary modules, built with .NET 11 and
 CMake, featuring .NET NativeAOT (ahead-of-time compilation) and direct native interop with static/shared native C
 library from C#... This is still WIP, but You are welcome to use it...
+
+![dnGLua.BinaryModule](https://github.com/user-attachments/assets/f493e444-fbe0-4e54-a54a-a2ee21972edf)
 
 ## Build System
 
@@ -17,13 +19,14 @@ This project uses a modern cross-platform build system:
 The project supports several configurable MSBuild properties that can be set in the project file (.csproj) or passed via
 command-line:
 
-| Property                  | Default | Description                                                        |
-|---------------------------|---------|--------------------------------------------------------------------|
-| `IsClientModule`          | `true`  | Whether this is a client-side module (defines `CLIENT` constant)   |
-| `DisableOptimization`     | `false` | Whether to disable code optimizations                              |
-| `DisablePdb`              | `false` | Whether to disable PDB generation                                  |
-| `BuildNativeLibrary`      | `false` | Whether to build the native C library (set to `true` to build)     |
-| `CompileMyNativeLibAsDll` | `true`  | Whether to compile native library as DLL instead of static library |
+| Property                  | Default | Description                                                                                                                         |
+| ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `IsClientModule`          | `true`  | Whether this is a client-side module (defines `CLIENT` constant, produces `gmcl_*` binaries; otherwise, produces `gmsv_*` binaries) |
+| `DisableOptimization`     | `false` | Whether to disable code optimizations                                                                                               |
+| `DisablePdb`              | `false` | Whether to disable PDB generation                                                                                                   |
+| `BuildNativeLibrary`      | `false` | Whether to build the native C library (set to `true` to build)                                                                      |
+| `CompileMyNativeLibAsDll` | `true`  | Whether to compile native library as DLL instead of static library                                                                  |
+| `PublishAot`              | `false` | Enable NativeAOT publishing (normally passed via `/p:PublishAot=true` or the build scripts)                                         |
 
 #### Usage Examples
 
@@ -42,7 +45,7 @@ command-line:
 The project defines several constants that can be used for conditional compilation in C# code:
 
 | Constant     | When Defined                     | Usage                                                 |
-|--------------|----------------------------------|-------------------------------------------------------|
+| ------------ | -------------------------------- | ----------------------------------------------------- |
 | `CLIENT`     | If IsClientModule is set to true | `#if CLIENT` for client-side code                     |
 | `SERVER`     | When IsClientModule is false     | `#if SERVER` for server-side code                     |
 | `NATIVE_AOT` | When building with `-Type aot`   | `#if NATIVE_AOT` to distinguish AOT vs managed builds |
@@ -51,6 +54,9 @@ The project defines several constants that can be used for conditional compilati
 | `WINDOWS`    | When building Windows version    | `#if WINDOWS` for OS-specific code                    |
 | `LINUX`      | When building Linux version      | `#if LINUX` for OS-specific code                      |
 | `MACOS`      | When building macOS version      | `#if MACOS` for OS-specific code                      |
+
+The build also defines RID-derived constants: `ARCH_X64`/`ARCH_X86`/`ARCH_ARM64`/`ARCH_ARM` with matching
+`TARGET_*` names, `PLATFORM_WINDOWS`/`PLATFORM_LINUX`/`PLATFORM_OSX`, and `_WIN64`/`_WIN32`.
 
 #### Example Usage
 
@@ -86,7 +92,7 @@ Builds the C# binary module with support for AOT and managed compilation.
 #### Parameters
 
 | Parameter | Short Form | Description                           | Values                             |
-|-----------|------------|---------------------------------------|------------------------------------|
+| --------- | ---------- | ------------------------------------- | ---------------------------------- |
 | `-Type`   | `-t`       | Build type (case-insensitive)         | `aot`, `managed`, `both` (default) |
 | `-Clean`  | `-c`       | Clean build artifacts before building | Switch parameter                   |
 | `-Help`   |            | Show help information                 | Switch parameter                   |
@@ -97,7 +103,11 @@ Builds the C# binary module with support for AOT and managed compilation.
 - **Short form parameters**: Use `-t` for `-Type` and `-c` for `-Clean`
 - **Smart clean behavior**: `-Clean` alone only cleans, `-Clean` with `-Type` cleans then builds
 - **Selective building**: Build only AOT or only managed versions as needed
-- **Automatic cleanup**: Cleans all build artifacts including `bin-aot/`, `bin-managed/`, and `obj/` directories
+- **Automatic cleanup**: Cleans all build artifacts including `bin/`, `bin-aot/`, `bin-managed/`, and `obj/`
+  directories
+- **Automatic MSVC toolset detection (Windows)**: The AOT build locates Visual Studio via `vswhere`,
+  picks a working vcvars toolset (including preview-only installs), and publishes inside the vcvars
+  environment, so no manual Developer Command Prompt is needed
 
 #### Usage Examples
 
@@ -122,13 +132,17 @@ Builds the C# binary module with support for AOT and managed compilation.
 
 ### build-native.ps1 - Native Library Builder
 
-Builds the native C library using CMake with cross-platform support (optional, if you want to experiment with
-static/shared C library).
+Builds the native C library using CMake with cross-platform support.
+
+> [!IMPORTANT]
+> Required before building the binary module: `Main.cs` calls into `mynativelib` via
+> `DllImport`/`NativeImport`, and `BuildNativeLibrary` defaults to `false`, so `build-module.ps1` does
+> not build it for you.
 
 #### Parameters
 
 | Parameter     | Short Form        | Description                                      | Values                        |
-|---------------|-------------------|--------------------------------------------------|-------------------------------|
+| ------------- | ----------------- | ------------------------------------------------ | ----------------------------- |
 | `-Platforms`  | `-p`, `-Platform` | Build specific platforms only (case-insensitive) | See supported platforms below |
 | `-Clean`      |                   | Clean up all build files and artifacts           | Switch parameter              |
 | `-StaticOnly` |                   | Build only static libraries                      | Switch parameter              |
@@ -138,7 +152,7 @@ static/shared C library).
 #### Supported Platforms
 
 | Platform      | Short Form | Description          |
-|---------------|------------|----------------------|
+| ------------- | ---------- | -------------------- |
 | `windows-x64` | `win-x64`  | Windows 64-bit       |
 | `windows-x86` | `win-x86`  | Windows 32-bit       |
 | `linux-x64`   |            | Linux 64-bit         |
@@ -194,25 +208,31 @@ The script automatically detects platforms:
 **Windows:**
 
 - Visual Studio 2022/2026 with Windows 10/11 SDK and build tools (C++ workload)
-- .NET 10 SDK
+- .NET 11 SDK
 - PowerShell 7+ (pwsh)
 - Garry's Mod (and a pair of hands)
 
 **Linux / macOS:**
 
 - GCC (preferred) or Clang
-- .NET 10 SDK
+- .NET 11 SDK
 - PowerShell 7+ (pwsh)
 - Garry's Mod (and a pair of hands)
+
+> [!IMPORTANT]
+> The C# project requires preview language features (`LangVersion=preview` with the C# 15
+> `updated-memory-safety-rules` feature, provided by the .NET 11 SDK) and NativeInvoke 1.6.1+.
 
 ### Building
 
 ```powershell
-# Build C# binary module (both AOT and managed)
-./build-module.ps1
-
-# Build native library (detected platforms)
+# Build native library first (required: Main.cs P/Invokes into mynativelib)
 ./build-native.ps1
+
+# Then build C# binary module (both AOT and managed)
+# On Windows the AOT build auto-detects the MSVC toolset via vswhere and
+# initializes vcvars64 itself, so it also works on VS Insiders installs
+./build-module.ps1
 
 # For more options and examples, see the Build Script Features section above
 ```
@@ -272,10 +292,14 @@ The simplified MSBuild project:
 
 ### Output Files
 
+> [!NOTE]
+> By default `IsClientModule` is `true`, so the build produces the client-side `gmcl_*` binary module.
+> Set it to `false` in the csproj to build the server-side `gmsv_*` variant instead.
+
 Note: Garry's Mod Lua binary modules always use the `.dll` file extension regardless of platform.
 
 | Platform       | Client Module               | Server Module               |
-|----------------|-----------------------------|-----------------------------|
+| -------------- | --------------------------- | --------------------------- |
 | Windows 64-bit | `gmcl_mymodule_win64.dll`   | `gmsv_mymodule_win64.dll`   |
 | Windows 32-bit | `gmcl_mymodule_win32.dll`   | `gmsv_mymodule_win32.dll`   |
 | Linux 64-bit   | `gmcl_mymodule_linux64.dll` | `gmsv_mymodule_linux64.dll` |
@@ -306,6 +330,14 @@ Note: Garry's Mod Lua binary modules always use the `.dll` file extension regard
 - Ensure you don't modify/break the csproj/msbuild code by accident
 - Ensure you have the correct permissions to access the `.../garrysmod/lua/bin` folder
 
+> [!WARNING]
+> If Garry's Mod crashes with exit code `0xC0000409` when running `require("mymodule")` and a managed
+> debugger reports that the process exited without a CoreCLR started event, you copied the managed
+> (non-AOT) build. Only the NativeAOT binary is self-contained: use the `gmcl_*.dll` produced by
+> `dotnet publish /p:PublishAot=true` (the `bin-aot/` output). The managed build is a small CoreCLR shim
+> that needs the .NET runtime and `mymodule.runtimeconfig.json` next to it, and crashes the game when
+> they are missing.
+
 ### Native Build Issues
 
 - **Windows**: Ensure Visual Studio 2022/2026 with Windows 10/11 SDK and C++ build tools are installed
@@ -317,9 +349,21 @@ Note: Garry's Mod Lua binary modules always use the `.dll` file extension regard
 - **Compiler detection**: Script automatically prefers GCC over Clang on Linux/macOS; install GCC if build fails
 - **Multiple platforms**: When building for multiple platforms, ensure all required toolchains are installed
 
+> [!TIP]
+> **Visual Studio Insiders / preview-only MSVC**: On a machine where only preview MSVC toolsets are
+> installed, a plain `dotnet publish /p:PublishAot=true` fails with "vswhere.exe failed to locate
+> Visual Studio" (ILCompiler) or the DNNE `findvcvarsall.bat` step fails, because `vswhere` cannot find
+> the `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` component. `build-module.ps1 -t aot` handles
+> this automatically: it locates Visual Studio via `vswhere`, initializes `vcvars64.bat` inside the
+> publish (pinning `-vcvars_ver` to the newest toolset when the stable default named by
+> `v145.default.txt` has no matching props file, which is the preview-only case where the default
+> toolset's lib directory can miss `LIBCMT.lib`), passes `/p:IlcUseEnvironmentalTools=true` to bypass
+> vswhere entirely, and runs `dotnet build-server shutdown` first because stale MSBuild nodes keep the
+> environment they were started with.
+
 ### Managed Build Issues
 
-- Ensure .NET 10 SDK is installed
+- Ensure .NET 11 SDK is installed
 - Run `dotnet restore --force` before building
 - Optionally, check that native library exist in `artifacts/runtimes/`
 - Use `./build-module.ps1 -Help` to see all available options
