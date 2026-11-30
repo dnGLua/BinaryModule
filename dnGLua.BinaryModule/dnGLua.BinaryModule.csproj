@@ -376,11 +376,16 @@
         <LinkerArg Include="/LIBPATH:$(LinkerLibraryPath)" Condition="'$(TargetOS)' == 'windows'"/>
         <LinkerArg Include="-L$(LinkerLibraryPath)" Condition="'$(TargetOS)' != 'windows'"/>
 
-        <!-- Windows -->
+        <!-- Windows static library: MSVC uses .lib for both static archives and
+             DLL import libraries, and link.exe cannot consume a raw .dll as a
+             link input. The static archive is named mynativelib_static.lib to
+             avoid colliding with the shared import library mynativelib.lib. -->
+        <NativeLibrary Include="$(LinkerLibraryPath)\mynativelib_static.lib" Visible="false"
+                      Condition="Exists('$(LinkerLibraryPath)\mynativelib_static.lib') AND '$(CompileMyNativeLibAsDll)' != 'true' AND '$(TargetOS)' == 'windows'"/>
+
+        <!-- Windows shared library (import library for mynativelib.dll) -->
         <NativeLibrary Include="$(LinkerLibraryPath)\mynativelib.lib" Visible="false"
-                      Condition="Exists('$(LinkerLibraryPath)\mynativelib.lib') AND '$(CompileMyNativeLibAsDll)' != 'true' AND '$(TargetOS)' == 'windows'"/>
-        <NativeLibrary Include="$(LinkerLibraryPath)\mynativelib.dll" Visible="false"
-                      Condition="Exists('$(LinkerLibraryPath)\mynativelib.dll') AND '$(CompileMyNativeLibAsDll)' == 'true' AND '$(TargetOS)' == 'windows'"/>
+                      Condition="Exists('$(LinkerLibraryPath)\mynativelib.lib') AND '$(CompileMyNativeLibAsDll)' == 'true' AND '$(TargetOS)' == 'windows'"/>
 
         <!-- Linux / macOS static library -->
         <NativeLibrary Include="$(LinkerLibraryPath)/libmynativelib.a" Visible="false"
@@ -432,11 +437,33 @@
 
     <!-- Rename the native-export file after a successful Build -->
     <Target Condition="'$(PublishAot)' != 'true'" Name="RenameNativeExportFile" AfterTargets="Build">
-        <!-- Reminder: Garry's Mod Lua binary modules are always .dll regardless of platform -->
+        <!-- Reminder: Garry's Mod Lua binary modules are always .dll regardless of platform;
+             on Linux/macOS the file is an ELF/Mach-O shared object with a .dll name -->
         <Move SourceFiles="$(TargetDir)$(AssemblyName)NE.dll"
               DestinationFiles="$(TargetDir)$(BinaryModuleFileName).dll"
               OverwriteReadOnlyFiles="true"
               Condition="Exists('$(TargetDir)$(AssemblyName)NE.dll')"/>
+        <Move SourceFiles="$(TargetDir)$(AssemblyName)NE.so"
+              DestinationFiles="$(TargetDir)$(BinaryModuleFileName).dll"
+              OverwriteReadOnlyFiles="true"
+              Condition="'$(TargetOS)' != 'windows' AND Exists('$(TargetDir)$(AssemblyName)NE.so')"/>
+        <Move SourceFiles="$(TargetDir)$(AssemblyName)NE.dylib"
+              DestinationFiles="$(TargetDir)$(BinaryModuleFileName).dll"
+              OverwriteReadOnlyFiles="true"
+              Condition="'$(TargetOS)' == 'osx' AND Exists('$(TargetDir)$(AssemblyName)NE.dylib')"/>
+    </Target>
+
+    <!-- NativeAOT on Linux/macOS emits lib<name>.so/.dylib, but Garry's Mod
+         expects gmcl_*.dll (an ELF/Mach-O shared object with a .dll name) -->
+    <Target Condition="'$(PublishAot)' == 'true' AND '$(TargetOS)' != 'windows'" Name="RenameAotNativeExport" AfterTargets="Publish">
+        <Move SourceFiles="$(PublishDir)lib$(BinaryModuleFileName).so"
+              DestinationFiles="$(PublishDir)$(BinaryModuleFileName).dll"
+              OverwriteReadOnlyFiles="true"
+              Condition="'$(TargetOS)' == 'linux' AND Exists('$(PublishDir)lib$(BinaryModuleFileName).so')"/>
+        <Move SourceFiles="$(PublishDir)lib$(BinaryModuleFileName).dylib"
+              DestinationFiles="$(PublishDir)$(BinaryModuleFileName).dll"
+              OverwriteReadOnlyFiles="true"
+              Condition="'$(TargetOS)' == 'osx' AND Exists('$(PublishDir)lib$(BinaryModuleFileName).dylib')"/>
     </Target>
 
     <!-- Delete the native-export file after project Clean -->

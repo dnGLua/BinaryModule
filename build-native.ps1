@@ -240,12 +240,44 @@ function Get-VisualStudioPath
   return $null
 }
 
+function Get-VcVarsToolsetArg
+{
+  # Preview-only installs can name a default toolset (v145.default.txt) whose
+  # props file is missing and whose lib directory is incomplete (e.g. no
+  # LIBCMT.lib); pin vcvars to the newest installed toolset in that case.
+  param([string]$VsDir)
+
+  $vcDir = Join-Path $VsDir 'VC\Auxiliary\Build'
+  $stableOk = $false
+  $defaultToolsetFile = Join-Path $vcDir 'Microsoft.VCToolsVersion.v145.default.txt'
+  if (Test-Path $defaultToolsetFile)
+  {
+    $vctver = (Get-Content $defaultToolsetFile -TotalCount 1).Trim()
+    $vctmm = ($vctver -split '\.')[0..1] -join '.'
+    $stableOk = Test-Path (Join-Path $vcDir "v145\Microsoft.VCToolsVersion.VC.$vctmm.props")
+  }
+  if ($stableOk)
+  {
+    return ''
+  }
+
+  $newest = Get-ChildItem (Join-Path $VsDir 'VC\Tools\MSVC') -Directory -Filter '14.*' -ErrorAction SilentlyContinue |
+    Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+  if ($newest)
+  {
+    Write-Host "MSVC default toolset unusable, using $($newest.Name)" -ForegroundColor Yellow
+    return "-vcvars_ver=$($newest.Name)"
+  }
+  return ''
+}
+
 function Build-Platform
 {
   param(
     [string]$Platform,
     [string]$InstallDir,
-    [bool]$SharedLib
+    [bool]$SharedLib,
+    [string]$VcVarsToolsetArg = ''
   )
 
   $libType = if ($SharedLib)
@@ -301,15 +333,45 @@ function Build-Platform
           throw "vcvars batch file not found: $vcvars"
         }
 
-        # Try Visual Studio 2026 first, then 2022
-        $generators = @("Visual Studio 18 2026", "Visual Studio 17 2022")
+        $vcvarsCall = "`"$vcvars`""
+        if ($VcVarsToolsetArg)
+        {
+          $vcvarsCall += " $VcVarsToolsetArg"
+        }
+
+        # Prefer the Ninja generator when ninja is available: it honors the
+        # vcvars environment directly and avoids CMake's VS-instance discovery,
+        # which cannot see Insiders/prerelease installs. Fall back to the VS
+        # generators otherwise.
+        $ninjaExe = Join-Path $InstallDir 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
+        if (-not (Test-Path $ninjaExe))
+        {
+          $ninjaCmd = Get-Command ninja -ErrorAction SilentlyContinue | Select-Object -First 1
+          $ninjaExe = if ($ninjaCmd) { $ninjaCmd.Source } else { $null }
+        }
+
+        $generators = @()
+        if ($ninjaExe)
+        {
+          $generators += 'Ninja'
+        }
+        $generators += @("Visual Studio 18 2026", "Visual Studio 17 2022")
         $generatorUsed = $null
 
         foreach ($gen in $generators)
         {
           Write-Host "Trying generator: $gen"
           $env:VSCMD_START_DIR = $PWD
-          $cmakeArgs = @("..", "-G", "`"$gen`"", "-A", $arch)
+          if ($gen -eq 'Ninja')
+          {
+            # Ninja is single-config and takes the architecture from the vcvars
+            # environment, so no -A flag or generator instance is needed.
+            $cmakeArgs = @("..", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MAKE_PROGRAM=`"$ninjaExe`"")
+          }
+          else
+          {
+            $cmakeArgs = @("..", "-G", "`"$gen`"", "-A", $arch, "-DCMAKE_GENERATOR_INSTANCE=`"$InstallDir`"")
+          }
           if ($SharedLib)
           {
             $cmakeArgs += "-DBUILD_SHARED_LIB=ON"
@@ -318,12 +380,15 @@ function Build-Platform
           {
             $cmakeArgs += "-DBUILD_SHARED_LIB=OFF"
           }
-          & cmd /c "`"$vcvars`" && cmake $( $cmakeArgs -join ' ' ) 2>&1"
+          & cmd /c "$vcvarsCall && cmake $( $cmakeArgs -join ' ' ) 2>&1"
           if ($LASTEXITCODE -eq 0)
           {
             $generatorUsed = $gen
             break
           }
+          # Clear the failed configure so the next generator does not hit a
+          # CMakeCache.txt generator mismatch
+          Remove-Item CMakeCache.txt, CMakeFiles -Recurse -Force -ErrorAction SilentlyContinue
         }
 
         if (-not $generatorUsed)
@@ -331,7 +396,9 @@ function Build-Platform
           throw "CMake configuration failed for $Platform"
         }
 
-        & cmake --build . --config Release
+        # Build inside the vcvars environment too: the Ninja generator invokes
+        # cl/link directly and needs the toolset environment on PATH.
+        & cmd /c "$vcvarsCall && cmake --build . --config Release 2>&1"
         if ($LASTEXITCODE -ne 0)
         {
           throw "Build failed for $Platform"
@@ -372,7 +439,7 @@ function Build-Platform
           throw "CMake configuration failed for $Platform"
         }
 
-        & make -j$(Get-WmiObject -Class Win32_Processor | Select-Object -ExpandProperty NumberOfLogicalProcessors)
+        & make "-j$([Environment]::ProcessorCount)"
         if ($LASTEXITCODE -ne 0)
         {
           throw "Build failed for $Platform"
@@ -413,7 +480,7 @@ function Build-Platform
           throw "CMake configuration failed for $Platform"
         }
 
-        & make -j$(sysctl -n hw.ncpu)
+        & make "-j$([Environment]::ProcessorCount)"
         if ($LASTEXITCODE -ne 0)
         {
           throw "Build failed for $Platform"
@@ -523,6 +590,7 @@ Write-Host "Building native libraries for platforms: $( $Platforms -join ', ' )"
 
 # Get Visual Studio path for Windows builds
 $vsInstallDir = $null
+$vcVarsToolsetArg = ''
 if ($IsWindows -and ($Platforms -like "windows-*").Count -gt 0)
 {
   $vsInstallDir = Get-VisualStudioPath
@@ -533,6 +601,7 @@ if ($IsWindows -and ($Platforms -like "windows-*").Count -gt 0)
   else
   {
     Write-Host "Found Visual Studio at: $vsInstallDir" -ForegroundColor Green
+    $vcVarsToolsetArg = Get-VcVarsToolsetArg -VsDir $vsInstallDir
   }
 }
 
@@ -562,7 +631,7 @@ foreach ($platform in $Platforms)
   {
     try
     {
-      Build-Platform -Platform $platform -InstallDir $vsInstallDir -SharedLib $false
+      Build-Platform -Platform $platform -InstallDir $vsInstallDir -SharedLib $false -VcVarsToolsetArg $vcVarsToolsetArg
     }
     catch
     {
@@ -574,7 +643,7 @@ foreach ($platform in $Platforms)
   {
     try
     {
-      Build-Platform -Platform $platform -InstallDir $vsInstallDir -SharedLib $true
+      Build-Platform -Platform $platform -InstallDir $vsInstallDir -SharedLib $true -VcVarsToolsetArg $vcVarsToolsetArg
     }
     catch
     {

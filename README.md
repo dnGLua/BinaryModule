@@ -2,7 +2,7 @@
 
 A god-tier project template for developing cross-platform C# Garry's Mod (Lua) binary modules, built with .NET 11 and
 CMake, featuring .NET NativeAOT (ahead-of-time compilation) and direct native interop with static/shared native C
-library from C#... This is still WIP, but You are welcome to use it...
+library from C#... This is still WIP, but you are welcome to use it...
 
 ![dnGLua.BinaryModule](https://github.com/user-attachments/assets/f493e444-fbe0-4e54-a54a-a2ee21972edf)
 
@@ -16,17 +16,17 @@ This project uses a modern cross-platform build system:
 
 ### MSBuild Properties
 
-The project supports several configurable MSBuild properties that can be set in the project file (.csproj) or passed via
-command-line:
+The project supports several configurable MSBuild properties that can be set in the project file (.csproj) or on the
+command line:
 
-| Property                  | Default | Description                                                                                                                         |
-| ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `IsClientModule`          | `true`  | Whether this is a client-side module (defines `CLIENT` constant, produces `gmcl_*` binaries; otherwise, produces `gmsv_*` binaries) |
-| `DisableOptimization`     | `false` | Whether to disable code optimizations                                                                                               |
-| `DisablePdb`              | `false` | Whether to disable PDB generation                                                                                                   |
-| `BuildNativeLibrary`      | `false` | Whether to build the native C library (set to `true` to build)                                                                      |
-| `CompileMyNativeLibAsDll` | `true`  | Whether to compile native library as DLL instead of static library                                                                  |
-| `PublishAot`              | `false` | Enable NativeAOT publishing (normally passed via `/p:PublishAot=true` or the build scripts)                                         |
+| Property                  | Default | Description                                                                                                                                                                                                              |
+| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `IsClientModule`          | `true`  | Whether this is a client-side module (defines `CLIENT` constant, produces `gmcl_*` binaries; otherwise, produces `gmsv_*` binaries)                                                                                      |
+| `DisableOptimization`     | `false` | Whether to disable code optimizations                                                                                                                                                                                    |
+| `DisablePdb`              | `false` | Whether to disable PDB generation                                                                                                                                                                                        |
+| `BuildNativeLibrary`      | `false` | Whether to build the native C library (set to `true` to build)                                                                                                                                                           |
+| `CompileMyNativeLibAsDll` | `true`  | Compile the native library as a shared DLL (`true`) or static library (`false`). On Windows the static archive is named `mynativelib_static.lib` so it does not collide with the shared import library `mynativelib.lib` |
+| `PublishAot`              | `false` | Enable NativeAOT publishing (normally passed via `/p:PublishAot=true` or the build scripts)                                                                                                                              |
 
 #### Usage Examples
 
@@ -108,6 +108,9 @@ Builds the C# binary module with support for AOT and managed compilation.
 - **Automatic MSVC toolset detection (Windows)**: The AOT build locates Visual Studio via `vswhere`,
   picks a working vcvars toolset (including preview-only installs), and publishes inside the vcvars
   environment, so no manual Developer Command Prompt is needed
+- **Cross-platform**: Works on Windows, Linux, and macOS through PowerShell 7. On Linux the AOT build
+  uses the system `clang` toolchain and requires `zlib1g-dev` and `libicu` (e.g. `sudo apt install
+  clang zlib1g-dev libicu-dev`)
 
 #### Usage Examples
 
@@ -138,6 +141,18 @@ Builds the native C library using CMake with cross-platform support.
 > Required before building the binary module: `Main.cs` calls into `mynativelib` via
 > `DllImport`/`NativeImport`, and `BuildNativeLibrary` defaults to `false`, so `build-module.ps1` does
 > not build it for you.
+
+On Windows, `artifacts/runtimes/<rid>/native/` ends up containing:
+
+| File                     | Produced by  | Linked when                                                      |
+| ------------------------ | ------------ | ---------------------------------------------------------------- |
+| `mynativelib.dll`        | shared build | `CompileMyNativeLibAsDll=true` (runtime dependency)              |
+| `mynativelib.lib`        | shared build | `CompileMyNativeLibAsDll=true` (import library for the DLL)      |
+| `mynativelib_static.lib` | static build | `CompileMyNativeLibAsDll=false` (static archive, self-contained) |
+
+The `_static` suffix exists because MSVC names both the static archive and the DLL import library
+`mynativelib.lib`; without it the two builds would overwrite each other in the same directory. The
+csproj selects the correct file automatically based on `CompileMyNativeLibAsDll`.
 
 #### Parameters
 
@@ -296,7 +311,9 @@ The simplified MSBuild project:
 > By default `IsClientModule` is `true`, so the build produces the client-side `gmcl_*` binary module.
 > Set it to `false` in the csproj to build the server-side `gmsv_*` variant instead.
 
-Note: Garry's Mod Lua binary modules always use the `.dll` file extension regardless of platform.
+Note: Garry's Mod Lua binary modules always use the `.dll` file extension regardless of platform. On
+Linux and macOS the file is actually an ELF shared object (`.so`) or Mach-O dynamic library (`.dylib`)
+with a `.dll` name; the build scripts handle the renaming automatically.
 
 | Platform       | Client Module               | Server Module               |
 | -------------- | --------------------------- | --------------------------- |
@@ -313,6 +330,12 @@ Note: Garry's Mod Lua binary modules always use the `.dll` file extension regard
 2. Rebuild native library with `build-native.ps1`
 3. Rebuild binary module with `build-module.ps1`
 
+> [!NOTE]
+> With the default `CompileMyNativeLibAsDll=true`, the module links against the import library and
+> `mynativelib.dll` must be copied next to `gmcl_*.dll` in `garrysmod/lua/bin/` at runtime. Set
+> `CompileMyNativeLibAsDll=false` (and rebuild both the native static lib and the module) to link the
+> code statically instead, which keeps the binary self-contained.
+
 ### Adding NuGet Dependencies & Registering GMod Lua Functions
 
 1. (TODO: write a guide)
@@ -325,7 +348,7 @@ Note: Garry's Mod Lua binary modules always use the `.dll` file extension regard
 - Ensure you build the binary module using the same target architecture as your Garry's Mod process/branch (x64 vs
   x86/Win32)
 - Ensure you install it correctly by copying all relevant files into `.../garrysmod/lua/bin` folder (create the `bin`
-  folder if you don't have it), it's helpful to use symlink for smoother experience "auto-update on build" (Google it)
+  folder if you don't have it), it's helpful to use a symlink for a smoother "auto-update on build" experience (Google it)
 - Ensure you don't rename the binary module file, it has to follow the Garry's Mod binary module naming convention
 - Ensure you don't modify/break the csproj/msbuild code by accident
 - Ensure you have the correct permissions to access the `.../garrysmod/lua/bin` folder
@@ -365,7 +388,7 @@ Note: Garry's Mod Lua binary modules always use the `.dll` file extension regard
 
 - Ensure .NET 11 SDK is installed
 - Run `dotnet restore --force` before building
-- Optionally, check that native library exist in `artifacts/runtimes/`
+- Optionally, check that the native library exists in `artifacts/runtimes/`
 - Use `./build-module.ps1 -Help` to see all available options
 - If build produces both `bin-aot` and `bin-managed` when you only want one, ensure you're specifying the correct
   `-Type` parameter

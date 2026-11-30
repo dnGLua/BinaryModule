@@ -40,10 +40,20 @@ if (BUILD_SHARED_LIB)
     add_library(mynativelib SHARED ${SOURCES})
     # Set output name for shared library
     set_target_properties(mynativelib PROPERTIES OUTPUT_NAME "mynativelib")
+    if (WIN32)
+        # Export all symbols on Windows; the C sources have no dllexport annotations
+        set_target_properties(mynativelib PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    endif ()
 else ()
     add_library(mynativelib STATIC ${SOURCES})
-    # Set output name for static library
-    set_target_properties(mynativelib PROPERTIES OUTPUT_NAME "mynativelib")
+    # Set output name for static library. On Windows the static archive and the
+    # shared import library would both be named mynativelib.lib and overwrite
+    # each other in the same output directory, so the static one is suffixed.
+    if (WIN32)
+        set_target_properties(mynativelib PROPERTIES OUTPUT_NAME "mynativelib_static")
+    else ()
+        set_target_properties(mynativelib PROPERTIES OUTPUT_NAME "mynativelib")
+    endif ()
 endif ()
 
 # Additional optimizations for MSVC
