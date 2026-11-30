@@ -3,21 +3,24 @@ public static class Main
   [UnmanagedCallersOnly(EntryPoint = "gmod13_open", CallConvs = [typeof(CallConvCdecl)])]
   public static int GMOD_MODULE_OPEN(void* L) // lua_shared bindings/interop library is coming soon
   {
+    if (OperatingSystem.IsWindows())
+    {
 #if CLIENT
 #if NATIVE_AOT
-    User32.MessageBoxA(0, "C# says hello client from .NET NativeAOT\0"u8, "GMod Binary Module\0"u8, 0u);
+      User32.MessageBoxA(0, "C# says hello client from .NET NativeAOT\0"u8, "GMod Binary Module\0"u8, 0u);
 #else
-    User32.MessageBoxA(0, "C# says hello client from managed .NET\0"u8, "GMod Binary Module\0"u8, 0u);
+      User32.MessageBoxA(0, "C# says hello client from managed .NET\0"u8, "GMod Binary Module\0"u8, 0u);
 #endif
 #else
 #if NATIVE_AOT
-    User32.MessageBoxA(0, "C# says hello server from .NET NativeAOT\0"u8, "GMod Binary Module\0"u8, 0u);
+      User32.MessageBoxA(0, "C# says hello server from .NET NativeAOT\0"u8, "GMod Binary Module\0"u8, 0u);
 #else
-    User32.MessageBoxA(0, "C# says hello server from managed .NET\0"u8, "GMod Binary Module\0"u8, 0u);
+      User32.MessageBoxA(0, "C# says hello server from managed .NET\0"u8, "GMod Binary Module\0"u8, 0u);
 #endif
 #endif
-    //var result = NativeLib.GreetingsNativeFunc("Cheatoid\0"u8, 1337);
-    //MessageBoxA(0, "result: " + result, "C# GMod Binary Module", 0u);
+      //var result = NativeLib.GreetingsNativeFunc("Cheatoid\0"u8, 1337);
+      //MessageBoxA(0, "result: " + result, "C# GMod Binary Module", 0u);
+    }
     return 0;
   }
 

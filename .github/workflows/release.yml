@@ -47,9 +47,13 @@ jobs:
         shell: pwsh
         run: ./build-native.ps1
 
-      - name: Build AOT and managed modules
+      - name: Build AOT module
         shell: pwsh
-        run: ./build-module.ps1
+        run: ./build-module.ps1 -t aot
+
+      - name: Build managed module
+        shell: pwsh
+        run: ./build-module.ps1 -t managed
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7

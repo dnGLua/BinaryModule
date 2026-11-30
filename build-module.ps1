@@ -168,12 +168,12 @@ function Build-AotModule
       {
         $cmdLine += " $($vc.Arg)"
       }
-      $cmdLine += " >nul 2>&1 && dotnet publish -c Release /p:PublishAot=true /p:IlcUseEnvironmentalTools=true -v detailed -o bin-aot"
+      $cmdLine += " >nul 2>&1 && dotnet publish dnGLua.BinaryModule/dnGLua.BinaryModule.csproj -c Release /p:PublishAot=true /p:IlcUseEnvironmentalTools=true -v detailed -o bin-aot"
       & cmd /c $cmdLine
     }
     else
     {
-      & dotnet publish -c Release /p:PublishAot=true -v detailed -o bin-aot
+      & dotnet publish dnGLua.BinaryModule/dnGLua.BinaryModule.csproj -c Release /p:PublishAot=true -v detailed -o bin-aot
     }
     if ($LASTEXITCODE -ne 0)
     {
@@ -216,7 +216,7 @@ function Build-ManagedModule
     }
 
     # Build managed binary module
-    & dotnet build -c Release --no-restore --no-incremental -v detailed -o bin-managed
+    & dotnet build dnGLua.BinaryModule/dnGLua.BinaryModule.csproj -c Release --no-restore --no-incremental -v detailed -o bin-managed
     if ($LASTEXITCODE -ne 0)
     {
       throw "Managed build failed"
