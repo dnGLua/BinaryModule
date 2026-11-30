@@ -1,0 +1,57 @@
+name: Tag Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-13 is the Intel (x64) image: Garry's Mod on macOS is x64-only,
+        # and the csproj only defines the osx64 arch suffix
+        os: [windows-latest, ubuntu-latest, macos-13]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install Linux AOT dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev libicu-dev
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Build native library
+        shell: pwsh
+        run: ./build-native.ps1
+
+      - name: Build AOT and managed modules
+        shell: pwsh
+        run: ./build-module.ps1
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: binary-module-${{ matrix.os }}
+          path: |
+            bin-aot/
+            bin-managed/
+            artifacts/runtimes/
+          if-no-files-found: error
+          retention-days: 90
