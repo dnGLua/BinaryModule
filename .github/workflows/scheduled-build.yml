@@ -14,21 +14,15 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-
-    - name: Setup PowerShell (Windows) or use existing (Linux/macOS)
-      if: runner.os == 'Windows'
-      uses: azure/powershell@v5
-      with:
-        pwsh: true
+      uses: actions/checkout@v7
 
     - name: Setup .NET SDK
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: '10.0.x'
+        dotnet-version: '11.0.x'
 
     - name: Cache NuGet packages
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -38,14 +32,16 @@ jobs:
     - name: Restore dependencies
       run: dotnet restore
 
-    - name: Build Managed version
-      run: ./build-module.ps1 -Type managed
-
     - name: Build native libraries
+      shell: pwsh
       run: ./build-native.ps1 -p ${{ matrix.os == 'ubuntu-latest' && 'linux-x64' || matrix.os == 'windows-latest' && 'windows-x64' || matrix.os == 'macos-latest' && 'osx-x64' }}
 
+    - name: Build Managed version
+      shell: pwsh
+      run: ./build-module.ps1 -Type managed
+
     - name: Upload artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: scheduled-build-${{ matrix.os }}
         path: |

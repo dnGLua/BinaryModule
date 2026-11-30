@@ -12,15 +12,15 @@ jobs:
     runs-on: windows-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Setup .NET SDK
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: '10.0.x'
+        dotnet-version: '11.0.x'
 
     - name: Cache NuGet packages
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -30,14 +30,20 @@ jobs:
     - name: Restore dependencies
       run: dotnet restore
 
+    - name: Build native library
+      shell: pwsh
+      run: ./build-native.ps1
+
     - name: Build AOT version
+      shell: pwsh
       run: ./build-module.ps1 -Type aot
 
     - name: Build Managed version
+      shell: pwsh
       run: ./build-module.ps1 -Type managed
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: binary-modules
         path: |
@@ -49,20 +55,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-
-    - name: Setup PowerShell
-      uses: azure/powershell@v5
-      with:
-        pwsh: true
+      uses: actions/checkout@v7
 
     - name: Setup .NET SDK
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: '10.0.x'
+        dotnet-version: '11.0.x'
 
     - name: Cache NuGet packages
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -73,10 +74,11 @@ jobs:
       run: dotnet restore
 
     - name: Build Managed version (cross-platform)
+      shell: pwsh
       run: ./build-module.ps1 -Type managed
 
     - name: Upload managed artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: binary-modules-managed
         path: bin-managed/
@@ -89,21 +91,15 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-
-    - name: Setup PowerShell (Windows) or use existing (Linux/macOS)
-      if: runner.os == 'Windows'
-      uses: azure/powershell@v5
-      with:
-        pwsh: true
+      uses: actions/checkout@v7
 
     - name: Setup .NET SDK
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: '10.0.x'
+        dotnet-version: '11.0.x'
 
     - name: Cache NuGet packages
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -114,10 +110,11 @@ jobs:
       run: dotnet restore
 
     - name: Build native library
+      shell: pwsh
       run: ./build-native.ps1 -p ${{ matrix.os == 'ubuntu-latest' && 'linux-x64' || matrix.os == 'windows-latest' && 'windows-x64' || matrix.os == 'macos-latest' && 'osx-x64' }}
 
     - name: Upload native artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: native-library-${{ matrix.os }}
         path: artifacts/

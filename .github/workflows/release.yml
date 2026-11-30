@@ -6,130 +6,125 @@ on:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  release:
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-13 is the Intel (x64) image: Garry's Mod on macOS is x64-only,
+        # and the csproj only defines the osx64 arch suffix
+        os: [windows-latest, ubuntu-latest, macos-13]
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-    - name: Setup .NET SDK
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: '10.0.x'
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
 
-    - name: Cache NuGet packages
-      uses: actions/cache@v4
-      with:
-        path: ~/.nuget/packages
-        key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
-        restore-keys: |
-          ${{ runner.os }}-nuget-
+      - name: Install Linux AOT dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev libicu-dev
 
-    - name: Restore dependencies
-      run: dotnet restore
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
 
-    - name: Build AOT version
-      run: ./build-module.ps1 -Type aot
+      - name: Restore dependencies
+        run: dotnet restore
 
-    - name: Build Managed version
-      run: ./build-module.ps1 -Type managed
+      - name: Build native library
+        shell: pwsh
+        run: ./build-native.ps1
 
-    - name: Build native libraries
-      run: ./build-native.ps1
+      - name: Build AOT and managed modules
+        shell: pwsh
+        run: ./build-module.ps1
 
-    - name: Create release archive
-      run: |
-        # Create release directory
-        mkdir release
-        
-        # Copy AOT build
-        if (Test-Path "bin-aot") {
-          Copy-Item -Recurse "bin-aot\*" "release\"
-        }
-        
-        # Copy Managed build
-        if (Test-Path "bin-managed") {
-          Copy-Item -Recurse "bin-managed\*" "release\"
-        }
-        
-        # Copy native libraries
-        if (Test-Path "artifacts") {
-          Copy-Item -Recurse "artifacts\*" "release\"
-        }
-        
-        # Create README for release
-        @"
-        # dnGLua Binary Module Release ${{ github.ref_name }}
-        
-        ## Build Information
-        - **Commit**: ${{ github.sha }}
-        - **Branch**: ${{ github.ref_name }}
-        - **Date**: ${{ github.event.head_commit.timestamp }}
-        
-        ## Contents
-        
-        ### AOT Version
-        - Native AOT compiled binary module
-        - No .NET runtime dependency
-        - Best performance
-        
-        ### Managed Version
-        - .NET runtime required
-        - Cross-platform compatible
-        - Easier debugging
-        
-        ### Native Libraries
-        - Pre-compiled C libraries for all platforms
-        - Optional for advanced scenarios
-        
-        ## Installation
-        
-        1. Extract the release archive
-        2. Copy the appropriate binary module to your Garry's Mod `lua/bin` folder
-        3. Ensure you have the required .NET runtime (for managed version)
-        
-        ## Support
-        
-        For issues and feature requests, please visit the [GitHub repository](${{ github.repository }})
-        "@ | Out-File -FilePath "release\README.md" -Encoding utf8
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: binary-module-${{ runner.os }}
+          path: |
+            bin-aot/
+            bin-managed/
+            artifacts/runtimes/
+          if-no-files-found: error
+          retention-days: 90
 
-    - name: Create release archive
-      run: Compress-Archive -Path release -DestinationPath dnGLua-BinaryModule-${{ github.ref_name }}.zip
+  release:
+    name: Create Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-    - name: Create Release
-      uses: softprops/action-gh-release@v2
-      with:
-        files: dnGLua-BinaryModule-${{ github.ref_name }}.zip
-        draft: false
-        prerelease: false
-        name: ${{ github.ref_name }}
-        tag: ${{ github.ref_name }}
-        body: |
-          ## dnGLua Binary Module Release ${{ github.ref_name }}
-          
-          ### 🚀 Features
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: binary-module-*
+          merge-multiple: false
+          path: release-assets
+
+      - name: Package release archives
+        shell: pwsh
+        run: |
+          $repoSlug = "${{ github.repository }}" -replace '/', '-'
+          Get-ChildItem release-assets -Directory | ForEach-Object {
+            $os = $_.Name -replace '^binary-module-', ''
+            $zip = "$repoSlug-${{ github.ref_name }}-$os.zip"
+            Compress-Archive -Path "$($_.FullName)/*" -DestinationPath $zip
+            Write-Host "Created $zip"
+          }
+
+      - name: Create Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $repoSlug = "${{ github.repository }}" -replace '/', '-'
+          $repoName = $repoSlug -replace '-', ' '
+          "## $repoName Release ${{ github.ref_name }}" | Out-File -FilePath release-notes.md -Encoding utf8
+          @'
+
+          ### Features
           - Cross-platform C# binary module for Garry's Mod
           - NativeAOT and Managed build variants
           - Native C library integration
-          
-          ### 📦 Build Variants
+
+          ### Build Variants
           - **AOT**: Native compiled, no runtime dependency
           - **Managed**: Cross-platform, requires .NET runtime
           - **Native Libraries**: Optional C library components
-          
-          ### 🔧 Installation
-          1. Download the release archive
+
+          ### Installation
+          1. Download the archive for your platform
           2. Extract to your Garry's Mod directory
           3. Copy binary module to `lua/bin` folder
-          
-          ### ⚠️ Requirements
+
+          ### Requirements
           - Garry's Mod
-          - .NET 10 SDK (for managed version)
+          - .NET 11 SDK (for managed version)
           - Windows: Visual Studio 2022/2026 with C++ tools
           - Linux/macOS: GCC or Clang
-          
+
           ---
-          📄 [Full Release Notes](${{ github.repository }}/releases/tag/${{ github.ref_name }})
-        generate_release_notes: true
-        token: ${{ secrets.GITHUB_TOKEN }}
+          ' | Out-File -FilePath release-notes.md -Append -Encoding utf8
+
+          $assets = Get-ChildItem "$repoSlug-${{ github.ref_name }}-*.zip" | ForEach-Object { $_.Name }
+          gh release create "${{ github.ref_name }}" `
+            $assets `
+            --title "${{ github.ref_name }}" `
+            --notes-file release-notes.md `
+            --generate-notes

@@ -12,43 +12,48 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-
-    - name: Setup PowerShell (Windows) or use existing (Linux)
-      if: runner.os == 'Windows'
-      uses: azure/powershell@v5
-      with:
-        pwsh: true
+      uses: actions/checkout@v7
 
     - name: Setup .NET SDK
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: '10.0.x'
+        dotnet-version: '11.0.x'
 
     - name: Cache NuGet packages
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
         restore-keys: |
           ${{ runner.os }}-nuget-
 
+    - name: Install Linux AOT dependencies
+      if: runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev libicu-dev
+
     - name: Restore dependencies
       run: dotnet restore
 
+    - name: Build native library
+      shell: pwsh
+      run: ./build-native.ps1
+
     - name: Build AOT version
+      shell: pwsh
       run: ./build-module.ps1 -Type aot
 
     - name: Build Managed version
+      shell: pwsh
       run: ./build-module.ps1 -Type managed
 
     - name: Check build outputs
+      shell: pwsh
       run: |
         Write-Host "Checking build outputs..."
         
         # Check AOT build
         if (Test-Path "bin-aot") {
-          $aotFiles = Get-ChildItem "bin-aot\*" -File
+          $aotFiles = Get-ChildItem "bin-aot/*" -File
           Write-Host "AOT build files: $($aotFiles.Count)"
           $aotFiles | ForEach-Object { Write-Host "  $($_.Name)" }
         } else {
@@ -58,7 +63,7 @@ jobs:
         
         # Check Managed build
         if (Test-Path "bin-managed") {
-          $managedFiles = Get-ChildItem "bin-managed\*" -File
+          $managedFiles = Get-ChildItem "bin-managed/*" -File
           Write-Host "Managed build files: $($managedFiles.Count)"
           $managedFiles | ForEach-Object { Write-Host "  $($_.Name)" }
         } else {
@@ -67,7 +72,7 @@ jobs:
         }
 
     - name: Upload PR artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: pr-build-${{ matrix.os }}
         path: |
@@ -79,22 +84,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-
-    - name: Setup PowerShell
-      uses: azure/powershell@v5
-      with:
-        pwsh: true
+      uses: actions/checkout@v7
 
     - name: Build native libraries
+      shell: pwsh
       run: ./build-native.ps1 -p linux-x64
 
     - name: Validate native build
+      shell: pwsh
       run: |
         Write-Host "Validating native library build..."
         
         if (Test-Path "artifacts") {
-          $nativeFiles = Get-ChildItem "artifacts\*" -File -Recurse
+          $nativeFiles = Get-ChildItem "artifacts/*" -File -Recurse
           Write-Host "Native library files: $($nativeFiles.Count)"
           $nativeFiles | ForEach-Object { Write-Host "  $($_.FullName)" }
         } else {
@@ -103,7 +105,7 @@ jobs:
         }
 
     - name: Upload native artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: pr-native-linux
         path: artifacts/
